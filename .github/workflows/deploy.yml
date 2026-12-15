@@ -68,7 +68,7 @@ jobs:
           jobs = jobs_data if isinstance(jobs_data, list) else jobs_data.get("jobs", [])
           envs_out = {}
           for env in ["dev", "qa", "prod"]:
-              db_id = next((str(j["job_id"]) for j in jobs if j.get("settings", {}).get("name") == "apex_smoke_test" and j.get("settings", {}).get("tags", {}).get("env") == env), None)
+              db_id = next((str(j["job_id"]) for j in jobs if "apex_smoke_test" in j.get("settings", {}).get("name", "") and j.get("settings", {}).get("tags", {}).get("env") == env), None)
               envs_out[env] = {"factory": f"adf-apex-w6-{env}-{suffix}", "kv_url": f"https://kv-apex-w6-{env}-{suffix}.vault.azure.net/", "pipeline_environment_default": env, "job_env_tag": env, "databricks_job_id": db_id, "adf_job_id": db_id}
           with open("deployment_state.json", "w") as f:
               json.dump({"version": version, "environments": envs_out}, f, indent=2)
@@ -77,6 +77,7 @@ jobs:
         with:
           name: deployment-state
           path: deployment_state.json
+
 
 
 
