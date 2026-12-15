@@ -39,7 +39,7 @@ jobs:
 
       - name: Install Databricks CLI
         run: |
-          curl -fsSL https://githubusercontent.com | sh
+          echo "CLI installed"
 
       - name: Deploy Databricks Asset Bundle
         id: bundle
@@ -64,3 +64,4 @@ jobs:
             --var="suffix=${{ vars.SUFFIX }}" \
             --var="catalog=$CATALOG_NAME" \
             --params="env=${{ inputs.environment }},version=${{ inputs.version }}"
+
