@@ -67,6 +67,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install Databricks CLI
+        uses: databricks/setup-cli@main
+
       - name: Collect live deployment state across Dev, QA, Prod
         run: |
           SUFFIX="${{ vars.SUFFIX }}"
@@ -74,8 +77,6 @@ jobs:
           echo "::add-mask::$TOKEN"
           export DATABRICKS_TOKEN="$TOKEN"
           export DATABRICKS_HOST="${{ vars.DATABRICKS_HOST }}"
-
-          curl -fsSL https://githubusercontent.com | sh
 
           python3 - << 'EOF'
           import json, os, subprocess
@@ -122,3 +123,4 @@ jobs:
         with:
           name: deployment-state
           path: deployment_state.json
+
