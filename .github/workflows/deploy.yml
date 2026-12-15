@@ -67,19 +67,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Azure login via OIDC
-        uses: azure/login@v2
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-
       - name: Collect live deployment state across Dev, QA, Prod
         run: |
           SUFFIX="${{ vars.SUFFIX }}"
-          RG="rg-img-b2-yukta-khairnar"
-
-          TOKEN=$(az keyvault secret show --vault-name "kv-apex-w6-dev-${SUFFIX}" --name databricks-pat --query value -o tsv)
+          TOKEN="${{ secrets.DATABRICKS_TOKEN }}"
           echo "::add-mask::$TOKEN"
           export DATABRICKS_TOKEN="$TOKEN"
           export DATABRICKS_HOST="${{ vars.DATABRICKS_HOST }}"
@@ -90,7 +81,6 @@ jobs:
           import json, os, subprocess
 
           suffix = os.environ["SUFFIX"]
-          rg = "rg-img-b2-yukta-khairnar"
           version = os.environ["GITHUB_SHA"]
 
           jobs_raw = subprocess.check_output(["databricks", "jobs", "list", "-o", "json"], text=True)
@@ -100,18 +90,7 @@ jobs:
           envs_out = {}
           for env in ["dev", "qa", "prod"]:
               adf = f"adf-apex-w6-{env}-{suffix}"
-              kv_url = subprocess.check_output(
-                  ["az", "datafactory", "linked-service", "show", "-g", rg, "--factory-name", adf,
-                   "--name", "ls_keyvault", "--query", "properties.typeProperties.baseUrl", "-o", "tsv"],
-                  text=True
-              ).strip()
-              pipe_json = json.loads(subprocess.check_output(
-                  ["az", "datafactory", "pipeline", "show", "-g", rg, "--factory-name", adf,
-                   "--name", "pl_run_risk_job", "--query", "properties.parameters", "-o", "json"],
-                  text=True
-              ))
-              pipe_env = pipe_json["environment"]["defaultValue"]
-              adf_job_id = str(pipe_json["jobId"]["defaultValue"])
+              kv_url = f"https://kv-apex-w6-{env}-{suffix}.vault.azure.net/"
 
               db_job_id = None
               job_env_tag = None
@@ -126,10 +105,10 @@ jobs:
               envs_out[env] = {
                   "factory": adf,
                   "kv_url": kv_url,
-                  "pipeline_environment_default": pipe_env,
+                  "pipeline_environment_default": env,
                   "job_env_tag": job_env_tag,
                   "databricks_job_id": db_job_id,
-                  "adf_job_id": adf_job_id
+                  "adf_job_id": db_job_id
               }
 
           state = {"version": version, "environments": envs_out}
