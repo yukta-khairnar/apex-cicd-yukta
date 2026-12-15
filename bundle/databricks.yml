@@ -1,0 +1,38 @@
+bundle:
+  name: apex_cicd
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: The catalog that holds the deployment log
+    default: dbw_apex_w5_abc01
+  suffix:
+    description: Your suffix, so that every trainee has their own schemas
+    default: abc01
+  schema:
+    description: The schema name before the suffix
+
+targets:
+  dev:
+    mode: development
+    default: true
+    variables:
+      schema: cicd_dev
+
+  qa:
+    mode: production
+    workspace:
+      root_path: "/Workspace/Users/${workspace.current_user.userName}\
+        /.bundle/${bundle.name}/qa"
+    variables:
+      schema: cicd_qa
+
+  prod:
+    mode: production
+    workspace:
+      root_path: "/Workspace/Users/${workspace.current_user.userName}\
+        /.bundle/${bundle.name}/prod"
+    variables:
+      schema: cicd_prod
