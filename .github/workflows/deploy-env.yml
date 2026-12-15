@@ -1,0 +1,96 @@
+﻿name: Deploy Environment
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    name: ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download ADF ARM artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: adf-arm-template
+          path: arm-output
+
+      - name: Azure login via OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Fetch Databricks PAT from Key Vault
+        id: kv
+        run: |
+          KV_NAME="kv-apex-w6-${{ inputs.environment }}-${{ vars.SUFFIX }}"
+          TOKEN=$(az keyvault secret show --vault-name "$KV_NAME" --name databricks-pat --query value -o tsv)
+          echo "::add-mask::$TOKEN"
+          echo "DATABRICKS_TOKEN=$TOKEN" >> $GITHUB_ENV
+          echo "DATABRICKS_HOST=${{ vars.DATABRICKS_HOST }}" >> $GITHUB_ENV
+
+      - name: Install Databricks CLI
+        run: |
+          curl -fsSL https://githubusercontent.com | sh
+
+      - name: Deploy Databricks Asset Bundle
+        id: bundle
+        working-directory: bundle
+        run: |
+          CATALOG_NAME="${{ vars.DATABRICKS_CATALOG || 'hive_metastore' }}"
+          databricks bundle deploy -t ${{ inputs.environment }} \
+            --var="suffix=${{ vars.SUFFIX }}" \
+            --var="catalog=$CATALOG_NAME"
+
+          JOB_ID=$(databricks bundle summary -t ${{ inputs.environment }} \
+            --var="suffix=${{ vars.SUFFIX }}" \
+            --var="catalog=$CATALOG_NAME" -o json | jq -r '.resources.jobs.smoke_test.id')
+          echo "job_id=$JOB_ID" >> $GITHUB_OUTPUT
+          echo "Deployed Databricks Job ID for ${{ inputs.environment }}: $JOB_ID"
+
+      - name: Deploy Data Factory ARM Template
+        run: |
+          ENV="${{ inputs.environment }}"
+          SUFFIX="${{ vars.SUFFIX }}"
+          ADF_NAME="adf-apex-w6-${ENV}-${SUFFIX}"
+          KV_URL="https://kv-apex-w6-${ENV}-${SUFFIX}.vault.azure.net/"
+          JOB_ID="${{ steps.bundle.outputs.job_id }}"
+
+          az deployment group create \
+            --name "deploy-adf-${ENV}-${{ github.run_id }}" \
+            --resource-group "rg-img-b2-yukta-khairnar" \
+            --template-file "arm-output/ARMTemplateForFactory.json" \
+            --parameters "arm-output/ARMTemplateParametersForFactory.json" \
+            --parameters \
+              factoryName="$ADF_NAME" \
+              ls_keyvault_properties_typeProperties_baseUrl="$KV_URL" \
+              ls_databricks_properties_typeProperties_domain="${{ vars.DATABRICKS_HOST }}" \
+              pl_run_risk_job_properties_parameters_environment_defaultValue="$ENV" \
+              pl_run_risk_job_properties_parameters_jobId_defaultValue="$JOB_ID" \
+            -o none
+
+      - name: Run Databricks Smoke Test
+        working-directory: bundle
+        run: |
+          CATALOG_NAME="${{ vars.DATABRICKS_CATALOG || 'hive_metastore' }}"
+          databricks bundle run smoke_test -t ${{ inputs.environment }} \
+            --var="suffix=${{ vars.SUFFIX }}" \
+            --var="catalog=$CATALOG_NAME" \
+            --params="env=${{ inputs.environment }},version=${{ inputs.version }}"
