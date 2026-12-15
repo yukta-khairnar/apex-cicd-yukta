@@ -1,0 +1,11 @@
+{
+    "name": "adf-apex-w6-dev",
+    "properties": {
+        "globalParameters": {},
+        "publicNetworkAccess": "Enabled"
+    },
+    "identity": {
+        "type": "SystemAssigned"
+    },
+    "location": "centralindia"
+}
