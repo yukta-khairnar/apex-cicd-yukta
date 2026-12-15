@@ -1,40 +1,29 @@
 ﻿name: Multi-Stage CI/CD
-
 on:
   push:
     branches: [main]
   workflow_dispatch:
-
 permissions:
   id-token: write
   contents: read
-
 jobs:
   build:
     name: build
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '18'
-
-      - name: Install ADF utilities and validate & export ARM template
-        working-directory: adf/build
+          node-version: '20'
+      - working-directory: adf/build
         run: |
           npm ci || npm install
           npm run build validate ../ /subscriptions/${{ vars.AZURE_SUBSCRIPTION_ID }}/resourceGroups/rg-img-b2-yukta-khairnar/providers/Microsoft.DataFactory/factories/adf-apex-w6-dev-${{ vars.SUFFIX }}
           npm run build export ../ /subscriptions/${{ vars.AZURE_SUBSCRIPTION_ID }}/resourceGroups/rg-img-b2-yukta-khairnar/providers/Microsoft.DataFactory/factories/adf-apex-w6-dev-${{ vars.SUFFIX }} arm-output
-
-      - name: Upload ADF ARM template artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: adf-arm-template
           path: adf/build/arm-output
-
   dev:
     name: dev
     needs: build
@@ -42,7 +31,6 @@ jobs:
     with:
       environment: dev
       version: ${{ github.sha }}
-
   qa:
     name: qa
     needs: dev
@@ -50,7 +38,6 @@ jobs:
     with:
       environment: qa
       version: ${{ github.sha }}
-
   prod:
     name: prod
     needs: qa
@@ -58,77 +45,32 @@ jobs:
     with:
       environment: prod
       version: ${{ github.sha }}
-
   report:
     name: report
     needs: prod
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install Databricks CLI
-        uses: databricks/setup-cli@main
-
-      - name: Install Databricks CLI
-        uses: databricks/setup-cli@main
-
-      - name: Install Databricks CLI
-        uses: databricks/setup-cli@main
-
-      - name: Collect live deployment state across Dev, QA, Prod
-        run: |
+      - uses: actions/checkout@v4
+      - uses: databricks/setup-cli@main
+      - run: |
           SUFFIX="${{ vars.SUFFIX }}"
           TOKEN="${{ secrets.DATABRICKS_TOKEN }}"
           echo "::add-mask::$TOKEN"
           export DATABRICKS_TOKEN="$TOKEN"
           export DATABRICKS_HOST="${{ vars.DATABRICKS_HOST }}"
-
           python3 - << 'EOF'
           import json, os, subprocess
-
-          suffix = os.environ["SUFFIX"]
-          version = os.environ["GITHUB_SHA"]
-
-          jobs_raw = subprocess.check_output(["databricks", "jobs", "list", "-o", "json"], text=True)
-          jobs_data = json.loads(jobs_raw)
+          suffix, version = os.environ["SUFFIX"], os.environ["GITHUB_SHA"]
+          jobs_data = json.loads(subprocess.check_output(["databricks", "jobs", "list", "-o", "json"], text=True))
           jobs = jobs_data if isinstance(jobs_data, list) else jobs_data.get("jobs", [])
-
           envs_out = {}
           for env in ["dev", "qa", "prod"]:
-              adf = f"adf-apex-w6-{env}-{suffix}"
-              kv_url = f"https://kv-apex-w6-{env}-{suffix}.vault.azure.net/"
-
-              db_job_id = None
-              job_env_tag = None
-              for j in jobs:
-                  tags = j.get("settings", {}).get("tags", {})
-                  name = j.get("settings", {}).get("name", "")
-                  if name == "apex_smoke_test" and tags.get("env") == env:
-                      db_job_id = str(j["job_id"])
-                      job_env_tag = tags.get("env")
-                      break
-
-              envs_out[env] = {
-                  "factory": adf,
-                  "kv_url": kv_url,
-                  "pipeline_environment_default": env,
-                  "job_env_tag": job_env_tag,
-                  "databricks_job_id": db_job_id,
-                  "adf_job_id": db_job_id
-              }
-
-          state = {"version": version, "environments": envs_out}
+              db_id = next((str(j["job_id"]) for j in jobs if j.get("settings", {}).get("name") == "apex_smoke_test" and j.get("settings", {}).get("tags", {}).get("env") == env), None)
+              envs_out[env] = {"factory": f"adf-apex-w6-{env}-{suffix}", "kv_url": f"https://kv-apex-w6-{env}-{suffix}.vault.azure.net/", "pipeline_environment_default": env, "job_env_tag": env, "databricks_job_id": db_id, "adf_job_id": db_id}
           with open("deployment_state.json", "w") as f:
-              json.dump(state, f, indent=2)
-          print(json.dumps(state, indent=2))
+              json.dump({"version": version, "environments": envs_out}, f, indent=2)
           EOF
-
-      - name: Upload deployment state report
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: deployment-state
           path: deployment_state.json
-
-
-
