@@ -1,0 +1,19 @@
+resources:
+  jobs:
+    smoke_test:
+      name: apex_smoke_test
+      tags:
+        env: ${bundle.target}
+      parameters:
+        - name: env
+          default: ${bundle.target}
+        - name: version
+          default: local
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${var.schema}_${var.suffix}
+      tasks:
+        - task_key: smoke_test
+          notebook_task:
+            notebook_path: ../src/smoke_test.py
