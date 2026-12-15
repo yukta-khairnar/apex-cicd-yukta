@@ -28,6 +28,7 @@ jobs:
     name: dev
     needs: build
     uses: ./.github/workflows/deploy-env.yml
+    secrets: inherit
     with:
       environment: dev
       version: ${{ github.sha }}
@@ -35,6 +36,7 @@ jobs:
     name: qa
     needs: dev
     uses: ./.github/workflows/deploy-env.yml
+    secrets: inherit
     with:
       environment: qa
       version: ${{ github.sha }}
@@ -42,6 +44,7 @@ jobs:
     name: prod
     needs: qa
     uses: ./.github/workflows/deploy-env.yml
+    secrets: inherit
     with:
       environment: prod
       version: ${{ github.sha }}
@@ -74,3 +77,4 @@ jobs:
         with:
           name: deployment-state
           path: deployment_state.json
+
