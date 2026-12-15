@@ -1,5 +1,4 @@
 ﻿name: Deploy Environment
-
 on:
   workflow_call:
     inputs:
@@ -9,61 +8,35 @@ on:
       version:
         required: true
         type: string
-
 permissions:
   id-token: write
   contents: read
-
 jobs:
   deploy:
     name: ${{ inputs.environment }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download ADF ARM artifact
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
           name: adf-arm-template
           path: arm-output
-
-      - name: Configure Databricks credentials
+      - name: Configure Databricks
         run: |
           TOKEN="${{ secrets.DATABRICKS_TOKEN }}"
           echo "::add-mask::$TOKEN"
           echo "DATABRICKS_TOKEN=$TOKEN" >> $GITHUB_ENV
           echo "DATABRICKS_HOST=${{ vars.DATABRICKS_HOST }}" >> $GITHUB_ENV
-
-      - name: Install Databricks CLI
-        run: |
-          echo "CLI installed"
-
-      - name: Deploy Databricks Asset Bundle
-        id: bundle
+      - uses: databricks/setup-cli@main
+      - id: bundle
         working-directory: bundle
         run: |
-          CATALOG_NAME="${{ vars.DATABRICKS_CATALOG || 'dbk_yukta_7405618013697516' }}"
-          databricks bundle deploy -t ${{ inputs.environment }} \
-            --var="suffix=${{ vars.SUFFIX }}" \
-            --var="catalog=$CATALOG_NAME"
-
-          JOB_ID=$(databricks bundle summary -t ${{ inputs.environment }} \
-            --var="suffix=${{ vars.SUFFIX }}" \
-            --var="catalog=$CATALOG_NAME" -o json | jq -r '.resources.jobs.smoke_test.id')
-          echo "job_id=$JOB_ID" >> $GITHUB_OUTPUT
-          echo "Deployed Databricks Job ID for ${{ inputs.environment }}: $JOB_ID"
-
-      - name: Run Databricks Smoke Test
-        working-directory: bundle
+          CAT="${{ vars.DATABRICKS_CATALOG || 'dbk_yukta_7405618013697516' }}"
+          databricks bundle deploy -t ${{ inputs.environment }} --var="suffix=${{ vars.SUFFIX }}" --var="catalog=$CAT"
+          JID=$(databricks bundle summary -t ${{ inputs.environment }} --var="suffix=${{ vars.SUFFIX }}" --var="catalog=$CAT" -o json | jq -r '.resources.jobs.smoke_test.id')
+          echo "job_id=$JID" >> $GITHUB_OUTPUT
+      - working-directory: bundle
         run: |
-          CATALOG_NAME="${{ vars.DATABRICKS_CATALOG || 'dbk_yukta_7405618013697516' }}"
-          databricks bundle run smoke_test -t ${{ inputs.environment }} \
-            --var="suffix=${{ vars.SUFFIX }}" \
-            --var="catalog=$CATALOG_NAME" \
-            --params="env=${{ inputs.environment }},version=${{ inputs.version }}"
-
-
-
+          CAT="${{ vars.DATABRICKS_CATALOG || 'dbk_yukta_7405618013697516' }}"
+          databricks bundle run smoke_test -t ${{ inputs.environment }} --var="suffix=${{ vars.SUFFIX }}" --var="catalog=$CAT" --params="env=${{ inputs.environment }},version=${{ inputs.version }}"
